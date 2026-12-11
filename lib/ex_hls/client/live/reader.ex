@@ -146,7 +146,8 @@ defmodule ExHLS.Client.Live.Reader do
 
       %Segment{sequence_number: seq_num} = segment, state
       when seq_num >= download_from_seq_num ->
-        download_and_consume_segment(segment, maybe_download_media_init(state))
+        state = maybe_download_media_init(state)
+        download_and_consume_segment(segment, state)
 
       _other_tag, state ->
         state
