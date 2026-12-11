@@ -2,6 +2,8 @@ defmodule ExHLS.DemuxingEngine.CMAF do
   @moduledoc false
   @behaviour ExHLS.DemuxingEngine
 
+  require Logger
+
   alias Membrane.MP4.Demuxer.CMAF
 
   @enforce_keys [:demuxer, :timestamp_offset_ms]
@@ -23,16 +25,25 @@ defmodule ExHLS.DemuxingEngine.CMAF do
 
   @impl true
   def feed!(%__MODULE__{} = demuxing_engine, binary, segment_sequence_number) do
-    {:ok, samples, demuxer} =
+    {:ok, samples_and_tracks_info, demuxer} =
       demuxing_engine.demuxer
       |> CMAF.Engine.feed!(binary)
-      |> CMAF.Engine.pop_samples()
+      |> CMAF.Engine.pop_samples_and_tracks_info()
+
+    with {:ok, _tracks_info} <- CMAF.Engine.get_tracks_info(demuxing_engine.demuxer),
+         true <- Enum.any?(samples_and_tracks_info, &match?({:tracks_info, _info}, &1)) do
+      Logger.warning("""
+      [ExHLS] Tracks info changed in the middle of the CMAF stream. \
+      The new tracks info is not passed on.
+      """)
+    end
 
     {tracks_to_chunks, last_tden_tag} =
-      Enum.reduce(
-        samples,
+      samples_and_tracks_info
+      |> Enum.filter(&is_struct(&1, Membrane.MP4.Demuxer.Sample))
+      |> Enum.reduce(
         {demuxing_engine.tracks_to_chunks, demuxing_engine.last_tden_tag},
-        fn %Membrane.MP4.Demuxer.Sample{} = sample, {tracks_to_chunks, last_tden_tag} ->
+        fn sample, {tracks_to_chunks, last_tden_tag} ->
           last_tden_tag =
             case sample.metadata do
               %{emsg_message_data: data} ->
