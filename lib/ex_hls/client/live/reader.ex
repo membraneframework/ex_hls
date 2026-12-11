@@ -138,25 +138,20 @@ defmodule ExHLS.Client.Live.Reader do
     download_from_seq_num =
       next_segment_to_download_seq_num(state)
 
-    {segments_with_media_inits, _media_init} =
-      state.media_playlist.timeline
-      |> Enum.flat_map_reduce(nil, fn
-        %MediaInit{} = media_init, _previous_media_init ->
-          {[], media_init}
+    state.media_playlist.timeline
+    |> Enum.reduce({nil, state}, fn
+      %MediaInit{} = media_init, {_previous_media_init, state} ->
+        {media_init, state}
 
-        %Segment{sequence_number: seq_num} = segment, media_init
-        when seq_num >= download_from_seq_num ->
-          {[{media_init, segment}], media_init}
+      %Segment{sequence_number: seq_num} = segment, {media_init, state}
+      when seq_num >= download_from_seq_num ->
+        state = maybe_download_media_init(media_init, state)
+        {media_init, download_and_consume_segment(segment, state)}
 
-        _other_tag, media_init ->
-          {[], media_init}
-      end)
-
-    segments_with_media_inits
-    |> Enum.reduce(state, fn {media_init, segment}, state ->
-      state = maybe_download_media_init(media_init, state)
-      download_and_consume_segment(segment, state)
+      _other_tag, acc ->
+        acc
     end)
+    |> elem(1)
     |> maybe_end_stream()
   end
 

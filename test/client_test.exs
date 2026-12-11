@@ -363,6 +363,20 @@ defmodule ExHLS.Client.Test do
     assert %ExHLS.Chunk{} = Enum.find(stream, &(&1.metadata.hls_segment_number == 1))
   end
 
+  test "(fMP4) demuxing engine raises when a new media init changes the codecs of the tracks" do
+    demuxing_engine =
+      ExHLS.DemuxingEngine.CMAF.new(0)
+      |> ExHLS.DemuxingEngine.CMAF.feed!(File.read!("test/fixtures/fmp4_with_tden/init.mp4"), 0)
+
+    assert_raise RuntimeError, ~r/changed the tracks or their codecs/, fn ->
+      ExHLS.DemuxingEngine.CMAF.feed!(
+        demuxing_engine,
+        File.read!("test/fixtures/fmp4/init.mp4"),
+        1
+      )
+    end
+  end
+
   defp assert_chunks_are_in_proper_order(chunks) do
     iteration_state = %{
       last_dts: %{audio: nil, video: nil},

@@ -30,8 +30,15 @@ defmodule ExHLS.DemuxingEngine.CMAF do
       |> CMAF.Engine.feed!(binary)
       |> CMAF.Engine.pop_samples_and_tracks_info()
 
-    with {:ok, _tracks_info} <- CMAF.Engine.get_tracks_info(demuxing_engine.demuxer),
-         true <- Enum.any?(samples_and_tracks_info, &match?({:tracks_info, _info}, &1)) do
+    {tracks_infos, samples} =
+      Enum.split_with(samples_and_tracks_info, &match?({:tracks_info, _info}, &1))
+
+    with {:ok, old_tracks_info} <- CMAF.Engine.get_tracks_info(demuxing_engine.demuxer),
+         [{:tracks_info, tracks_info} | _rest] <- tracks_infos do
+      if codecs(tracks_info) != codecs(old_tracks_info) do
+        raise "[ExHLS] A new media init changed the tracks or their codecs, which is not supported."
+      end
+
       Logger.warning("""
       [ExHLS] Tracks info changed in the middle of the CMAF stream. \
       The new tracks info is not passed on.
@@ -39,11 +46,10 @@ defmodule ExHLS.DemuxingEngine.CMAF do
     end
 
     {tracks_to_chunks, last_tden_tag} =
-      samples_and_tracks_info
-      |> Enum.filter(&is_struct(&1, Membrane.MP4.Demuxer.Sample))
-      |> Enum.reduce(
+      Enum.reduce(
+        samples,
         {demuxing_engine.tracks_to_chunks, demuxing_engine.last_tden_tag},
-        fn sample, {tracks_to_chunks, last_tden_tag} ->
+        fn %Membrane.MP4.Demuxer.Sample{} = sample, {tracks_to_chunks, last_tden_tag} ->
           last_tden_tag =
             case sample.metadata do
               %{emsg_message_data: data} ->
@@ -96,4 +102,6 @@ defmodule ExHLS.DemuxingEngine.CMAF do
 
   @impl true
   def end_stream(demuxing_engine), do: demuxing_engine
+
+  defp codecs(tracks_info), do: Map.new(tracks_info, fn {id, %codec{}} -> {id, codec} end)
 end
