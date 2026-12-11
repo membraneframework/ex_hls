@@ -22,13 +22,13 @@ defmodule ExHLS.DemuxingEngine.CMAF do
   end
 
   @impl true
-  def feed!(%__MODULE__{} = demuxing_engine, binary, segment_sequence_number) do
+  def feed!(%__MODULE__{demuxer: demuxer} = demuxing_engine, binary, segment_sequence_number) do
     {:ok, samples_and_tracks_info, updated_demuxer} =
-      demuxing_engine.demuxer
+      demuxer
       |> CMAF.Engine.feed!(binary)
       |> CMAF.Engine.pop_samples_and_tracks_info()
 
-    with {:ok, tracks_info_before_feed} <- get_tracks_info(demuxing_engine),
+    with {:ok, tracks_info_before_feed} <- CMAF.Engine.get_tracks_info(demuxer),
          {:ok, tracks_info} <- CMAF.Engine.get_tracks_info(updated_demuxer),
          true <- codecs(tracks_info) != codecs(tracks_info_before_feed) do
       raise "[ExHLS] A new media init changed the tracks or their codecs, which is not supported."
