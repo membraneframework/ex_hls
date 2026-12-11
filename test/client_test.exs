@@ -313,6 +313,70 @@ defmodule ExHLS.Client.Test do
     assert Enum.all?(chunks, &(&1.metadata.hls_segment_number == 3))
   end
 
+  @tag :tmp_dir
+  test "(fMP4) live stream with a media init per discontinuity", %{tmp_dir: tmp_dir} do
+    File.cp_r!(Path.dirname(@fmp4_with_tden_url), tmp_dir)
+    playlist_path = Path.join(tmp_dir, Path.basename(@fmp4_with_tden_url))
+
+    File.write!(playlist_path, """
+    #EXTM3U
+    #EXT-X-VERSION:7
+    #EXT-X-TARGETDURATION:2
+    #EXT-X-MEDIA-SEQUENCE:0
+    #EXT-X-MAP:URI="init_of_skipped_segment.mp4"
+    #EXTINF:2,
+    skipped_segment.m4s
+    #EXT-X-DISCONTINUITY
+    #EXT-X-MAP:URI="init.mp4"
+    #EXTINF:2,
+    0.m4s
+    """)
+
+    chunks =
+      Client.new(playlist_path, live_edge_mode?: true) |> Client.generate_stream() |> Enum.take(1)
+
+    assert [%ExHLS.Chunk{metadata: %{hls_segment_number: 1}}] = chunks
+  end
+
+  @tag :tmp_dir
+  test "(fMP4) live stream with a new media init after the first segment", %{tmp_dir: tmp_dir} do
+    File.cp_r!(Path.dirname(@fmp4_with_tden_url), tmp_dir)
+    File.cp!(Path.join(tmp_dir, "init.mp4"), Path.join(tmp_dir, "second_init.mp4"))
+    playlist_path = Path.join(tmp_dir, Path.basename(@fmp4_with_tden_url))
+
+    File.write!(playlist_path, """
+    #EXTM3U
+    #EXT-X-VERSION:7
+    #EXT-X-TARGETDURATION:2
+    #EXT-X-MEDIA-SEQUENCE:0
+    #EXT-X-MAP:URI="init.mp4"
+    #EXTINF:2,
+    0.m4s
+    #EXT-X-DISCONTINUITY
+    #EXT-X-MAP:URI="second_init.mp4"
+    #EXTINF:2,
+    0.m4s
+    """)
+
+    stream = Client.new(playlist_path) |> Client.generate_stream()
+
+    assert %ExHLS.Chunk{} = Enum.find(stream, &(&1.metadata.hls_segment_number == 1))
+  end
+
+  test "(fMP4) demuxing engine raises when a new media init changes the codecs of the tracks" do
+    demuxing_engine =
+      ExHLS.DemuxingEngine.CMAF.new(0)
+      |> ExHLS.DemuxingEngine.CMAF.feed!(File.read!("test/fixtures/fmp4_with_tden/init.mp4"), 0)
+
+    assert_raise RuntimeError, ~r/changed the tracks or their codecs/, fn ->
+      ExHLS.DemuxingEngine.CMAF.feed!(
+        demuxing_engine,
+        File.read!("test/fixtures/fmp4/init.mp4"),
+        1
+      )
+    end
+  end
+
   defp assert_chunks_are_in_proper_order(chunks) do
     iteration_state = %{
       last_dts: %{audio: nil, video: nil},

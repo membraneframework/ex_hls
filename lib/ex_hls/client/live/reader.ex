@@ -37,7 +37,8 @@ defmodule ExHLS.Client.Live.Reader do
       demuxing_engine_impl: nil,
       demuxing_engine: nil,
       end_stream_executed?: false,
-      media_init_downloaded?: false,
+      most_recent_media_init: nil,
+      downloaded_media_init: nil,
       max_downloaded_seq_num: nil,
       playlist_check_scheduled?: false,
       timestamp_offset: nil,
@@ -135,31 +136,34 @@ defmodule ExHLS.Client.Live.Reader do
   end
 
   defp download_chunks(state) do
-    {maybe_media_init, state} = get_media_inits_to_download(state)
-
     download_from_seq_num =
       next_segment_to_download_seq_num(state)
 
-    segments_to_download =
-      state.media_playlist.timeline
-      |> Enum.filter(&(match?(%Segment{}, &1) and &1.sequence_number >= download_from_seq_num))
+    state.media_playlist.timeline
+    |> Enum.reduce(state, fn
+      %MediaInit{} = media_init, state ->
+        %{state | most_recent_media_init: media_init}
 
-    (maybe_media_init ++ segments_to_download)
-    |> Enum.reduce(state, &download_and_consume_segment/2)
+      %Segment{sequence_number: seq_num} = segment, state
+      when seq_num >= download_from_seq_num ->
+        state = maybe_download_media_init(state)
+        download_and_consume_segment(segment, state)
+
+      _other_tag, state ->
+        state
+    end)
     |> maybe_end_stream()
   end
 
-  defp get_media_inits_to_download(%{media_init_downloaded?: true} = state), do: {[], state}
+  defp maybe_download_media_init(
+         %{most_recent_media_init: media_init, downloaded_media_init: media_init} = state
+       ) do
+    state
+  end
 
-  defp get_media_inits_to_download(state) do
-    media_inits =
-      state.media_playlist.timeline
-      |> Enum.flat_map(fn
-        %MediaInit{} = media_init -> [media_init]
-        _other_tag -> []
-      end)
-
-    {media_inits, %{state | media_init_downloaded?: true}}
+  defp maybe_download_media_init(state) do
+    state = %{state | downloaded_media_init: state.most_recent_media_init}
+    download_and_consume_segment(state.most_recent_media_init, state)
   end
 
   # in the live edge mode it skips to the most recent segment
