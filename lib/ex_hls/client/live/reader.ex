@@ -37,7 +37,7 @@ defmodule ExHLS.Client.Live.Reader do
       demuxing_engine_impl: nil,
       demuxing_engine: nil,
       end_stream_executed?: false,
-      media_init_downloaded?: false,
+      last_media_init: nil,
       max_downloaded_seq_num: nil,
       playlist_check_scheduled?: false,
       timestamp_offset: nil,
@@ -138,30 +138,32 @@ defmodule ExHLS.Client.Live.Reader do
     download_from_seq_num =
       next_segment_to_download_seq_num(state)
 
-    {maybe_media_init, state} = get_media_init_to_download(state, download_from_seq_num)
-
-    segments_to_download =
+    {segments_with_media_inits, _media_init} =
       state.media_playlist.timeline
-      |> Enum.filter(&(match?(%Segment{}, &1) and &1.sequence_number >= download_from_seq_num))
+      |> Enum.flat_map_reduce(nil, fn
+        %MediaInit{} = media_init, _previous_media_init ->
+          {[], media_init}
 
-    (maybe_media_init ++ segments_to_download)
-    |> Enum.reduce(state, &download_and_consume_segment/2)
+        %Segment{sequence_number: seq_num} = segment, media_init
+        when seq_num >= download_from_seq_num ->
+          {[{media_init, segment}], media_init}
+
+        _other_tag, media_init ->
+          {[], media_init}
+      end)
+
+    segments_with_media_inits
+    |> Enum.reduce(state, fn {media_init, segment}, state ->
+      state = maybe_download_media_init(media_init, state)
+      download_and_consume_segment(segment, state)
+    end)
     |> maybe_end_stream()
   end
 
-  defp get_media_init_to_download(%{media_init_downloaded?: true} = state, _seq_num),
-    do: {[], state}
+  defp maybe_download_media_init(media_init, %{last_media_init: media_init} = state), do: state
 
-  defp get_media_init_to_download(state, download_from_seq_num) do
-    media_init =
-      state.media_playlist.timeline
-      |> Enum.take_while(
-        &(not match?(%Segment{sequence_number: n} when n >= download_from_seq_num, &1))
-      )
-      |> Enum.filter(&match?(%MediaInit{}, &1))
-      |> Enum.take(-1)
-
-    {media_init, %{state | media_init_downloaded?: true}}
+  defp maybe_download_media_init(media_init, state) do
+    download_and_consume_segment(media_init, %{state | last_media_init: media_init})
   end
 
   # in the live edge mode it skips to the most recent segment

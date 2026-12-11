@@ -338,6 +338,31 @@ defmodule ExHLS.Client.Test do
     assert [%ExHLS.Chunk{metadata: %{hls_segment_number: 1}}] = chunks
   end
 
+  @tag :tmp_dir
+  test "(fMP4) live stream with a new media init after the first segment", %{tmp_dir: tmp_dir} do
+    File.cp_r!(Path.dirname(@fmp4_with_tden_url), tmp_dir)
+    File.cp!(Path.join(tmp_dir, "init.mp4"), Path.join(tmp_dir, "second_init.mp4"))
+    playlist_path = Path.join(tmp_dir, Path.basename(@fmp4_with_tden_url))
+
+    File.write!(playlist_path, """
+    #EXTM3U
+    #EXT-X-VERSION:7
+    #EXT-X-TARGETDURATION:2
+    #EXT-X-MEDIA-SEQUENCE:0
+    #EXT-X-MAP:URI="init.mp4"
+    #EXTINF:2,
+    0.m4s
+    #EXT-X-DISCONTINUITY
+    #EXT-X-MAP:URI="second_init.mp4"
+    #EXTINF:2,
+    0.m4s
+    """)
+
+    stream = Client.new(playlist_path) |> Client.generate_stream()
+
+    assert %ExHLS.Chunk{} = Enum.find(stream, &(&1.metadata.hls_segment_number == 1))
+  end
+
   defp assert_chunks_are_in_proper_order(chunks) do
     iteration_state = %{
       last_dts: %{audio: nil, video: nil},
