@@ -135,10 +135,10 @@ defmodule ExHLS.Client.Live.Reader do
   end
 
   defp download_chunks(state) do
-    {maybe_media_init, state} = get_media_inits_to_download(state)
-
     download_from_seq_num =
       next_segment_to_download_seq_num(state)
+
+    {maybe_media_init, state} = get_media_init_to_download(state, download_from_seq_num)
 
     segments_to_download =
       state.media_playlist.timeline
@@ -149,17 +149,19 @@ defmodule ExHLS.Client.Live.Reader do
     |> maybe_end_stream()
   end
 
-  defp get_media_inits_to_download(%{media_init_downloaded?: true} = state), do: {[], state}
+  defp get_media_init_to_download(%{media_init_downloaded?: true} = state, _seq_num),
+    do: {[], state}
 
-  defp get_media_inits_to_download(state) do
-    media_inits =
+  defp get_media_init_to_download(state, download_from_seq_num) do
+    media_init =
       state.media_playlist.timeline
-      |> Enum.flat_map(fn
-        %MediaInit{} = media_init -> [media_init]
-        _other_tag -> []
-      end)
+      |> Enum.take_while(
+        &(not match?(%Segment{sequence_number: n} when n >= download_from_seq_num, &1))
+      )
+      |> Enum.filter(&match?(%MediaInit{}, &1))
+      |> Enum.take(-1)
 
-    {media_inits, %{state | media_init_downloaded?: true}}
+    {media_init, %{state | media_init_downloaded?: true}}
   end
 
   # in the live edge mode it skips to the most recent segment
