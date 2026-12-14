@@ -22,11 +22,23 @@ defmodule ExHLS.DemuxingEngine.CMAF do
   end
 
   @impl true
-  def feed!(%__MODULE__{} = demuxing_engine, binary, segment_sequence_number) do
-    {:ok, samples, demuxer} =
-      demuxing_engine.demuxer
+  def feed!(%__MODULE__{demuxer: demuxer} = demuxing_engine, binary, segment_sequence_number) do
+    {:ok, samples_and_tracks_info, updated_demuxer} =
+      demuxer
       |> CMAF.Engine.feed!(binary)
-      |> CMAF.Engine.pop_samples()
+      |> CMAF.Engine.pop_samples_and_tracks_info()
+
+    with {:ok, tracks_info_before_feed} <- CMAF.Engine.get_tracks_info(demuxer),
+         {:ok, tracks_info} <- CMAF.Engine.get_tracks_info(updated_demuxer),
+         true <- codecs(tracks_info) != codecs(tracks_info_before_feed) do
+      raise """
+      [ExHLS] A new media init changed the tracks or their codecs, which is not supported.
+      Tracks and codecs before: #{inspect(codecs(tracks_info_before_feed))}
+      Tracks and codecs now: #{inspect(codecs(tracks_info))}
+      """
+    end
+
+    samples = Enum.reject(samples_and_tracks_info, &match?({:tracks_info, _info}, &1))
 
     {tracks_to_chunks, last_tden_tag} =
       Enum.reduce(
@@ -61,7 +73,7 @@ defmodule ExHLS.DemuxingEngine.CMAF do
 
     %__MODULE__{
       demuxing_engine
-      | demuxer: demuxer,
+      | demuxer: updated_demuxer,
         tracks_to_chunks: tracks_to_chunks,
         last_tden_tag: last_tden_tag
     }
@@ -85,4 +97,6 @@ defmodule ExHLS.DemuxingEngine.CMAF do
 
   @impl true
   def end_stream(demuxing_engine), do: demuxing_engine
+
+  defp codecs(tracks_info), do: Map.new(tracks_info, fn {id, %codec{}} -> {id, codec} end)
 end
