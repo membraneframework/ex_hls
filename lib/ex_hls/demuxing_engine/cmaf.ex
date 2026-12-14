@@ -31,7 +31,9 @@ defmodule ExHLS.DemuxingEngine.CMAF do
     with {:ok, tracks_info_before_feed} <- CMAF.Engine.get_tracks_info(demuxer),
          {:ok, tracks_info} <- CMAF.Engine.get_tracks_info(updated_demuxer),
          true <- codecs(tracks_info) != codecs(tracks_info_before_feed) do
-      raise "[ExHLS] A new media init changed the tracks or their codecs, which is not supported."
+      raise "[ExHLS] A new media init changed the tracks or their codecs, which is not supported. " <>
+              "Tracks and codecs before: #{inspect(codecs(tracks_info_before_feed))}, " <>
+              "now: #{inspect(codecs(tracks_info))}."
     end
 
     samples = Enum.reject(samples_and_tracks_info, &match?({:tracks_info, _info}, &1))
