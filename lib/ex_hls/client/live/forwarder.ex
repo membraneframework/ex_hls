@@ -13,7 +13,10 @@ defmodule ExHLS.Client.Live.Forwarder do
 
   @spec start_link(pid()) :: {:ok, t()} | {:error, any()}
   def start_link(parent_process) do
-    GenServer.start_link(__MODULE__, parent_process: parent_process)
+    GenServer.start_link(__MODULE__,
+      parent_process: parent_process,
+      log_metadata: Logger.metadata()
+    )
   end
 
   @spec feed_with_media_chunk(t(), :audio | :video, ExHLS.Chunk.t()) :: :ok
@@ -101,7 +104,9 @@ defmodule ExHLS.Client.Live.Forwarder do
   end
 
   @impl true
-  def init(parent_process: parent_process) do
+  def init(parent_process: parent_process, log_metadata: log_metadata) do
+    Logger.metadata(log_metadata)
+
     media_type_init_state = %{
       qex: Qex.new(),
       qex_size: 0,

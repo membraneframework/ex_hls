@@ -16,7 +16,8 @@ defmodule ExHLS.Client.Live.Reader do
       media_playlist_url: media_playlist_url,
       forwarder: forwarder,
       segment_format: segment_format,
-      live_edge_mode?: live_edge_mode?
+      live_edge_mode?: live_edge_mode?,
+      log_metadata: Logger.metadata()
     })
   end
 
@@ -25,8 +26,11 @@ defmodule ExHLS.Client.Live.Reader do
         media_playlist_url: media_playlist_url,
         forwarder: forwarder,
         segment_format: segment_format,
-        live_edge_mode?: live_edge_mode?
+        live_edge_mode?: live_edge_mode?,
+        log_metadata: log_metadata
       }) do
+    Logger.metadata(log_metadata)
+
     state = %{
       forwarder: forwarder,
       tracks_data: nil,
